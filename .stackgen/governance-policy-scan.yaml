@@ -1,0 +1,26 @@
+# Configuration format version.
+version: 1
+
+# One entry per scan. Types and paths may repeat; IDs must be unique.
+scans:
+  # Unique name used to select this scan and label its reports.
+  - id: terraform
+    # Scan type: tf scans Terraform; k8s renders Helm charts and scans the manifests.
+    # Supported values: tf, k8s
+    type: tf
+    # Directory to scan, relative to the repository root
+    path: ./terraform
+    # Trusted StackGen HTTPS base URL. If omitted, use STACKGEN_API_URL.
+    # The resolved URL must not be empty.
+    base-api: https://stackgen.example.com
+    # StackGen workspace ID. If omitted, use STACKGEN_WORKSPACE_ID.
+    # The resolved ID must not be empty.
+    workspace-id: "<terraform-workspace-id>"
+  - id: helm
+    type: k8s
+    path: ./helm
+    base-api: https://stackgen.example.com
+    workspace-id: "<kubernetes-workspace-id>"
+    # Name of the environment variable holding the required token. Defaults to
+    # STACKGEN_TOKEN if omitted. Inject it via CI secrets; never put the token here.
+    token-env: STACKGEN_KUBERNETES_TOKEN
