@@ -120,6 +120,24 @@ Reports:
 
 The first output line, `Scanning <path> (<kind>) against <url> workspace <id>`, shows which workspace was used.
 
+## GitLab CI
+
+`.gitlab-ci.yml` runs one job, `governance`, on merge requests and on the default branch. The job runs the unit tests, validates `.stackgen/governance-policy-scan.yaml`, and then runs one scan per entry in that file. `tf` entries use the Terraform scan, and `k8s` entries use the Helm scan. Reports are saved under `reports/governance/<id>/` as artifacts. A high finding, a config error, or a scan that did not run fails the job.
+
+The runner script is `ci/run_scans.py`. Every merge request runs every scan. The job does not filter by changed paths yet.
+
+Set these as masked CI/CD variables. Protected variables do not reach merge request pipelines from unprotected branches.
+
+- `STACKGEN_API_URL` and `STACKGEN_WORKSPACE_ID`, used when an entry leaves out `base-api` or `workspace-id`
+- The token variable named by each entry's `token-env` (default `STACKGEN_TOKEN`), for example `STACKGEN_KUBERNETES_TOKEN` for Helm
+
+Requirements:
+
+- A runner with the Docker daemon reachable from the job, tagged `stackgen-docker` (change the tag in the file if yours differs). The scanner runs as a sibling container with bind mounts, so the project directory must be the same path on the host. A runner that uses Docker-in-Docker without a shared path will not work.
+- Ubuntu 24.04 job image. The job installs `docker.io`, `jq`, `python3`, `coreutils`, and `curl`, and installs Helm 3.17.3 with a SHA-256 check.
+
+Not yet ported: PR and MR comments, inline review comments, and Code Quality or SARIF output. The GitHub workflows still provide those.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

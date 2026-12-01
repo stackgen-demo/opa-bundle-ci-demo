@@ -1,0 +1,62 @@
+# GitLab port of the GitHub governance workflows.
+# Reads .stackgen/governance-policy-scan.yaml and runs one scan per entry,
+# using the same scan.sh scripts the GitHub actions use. A high-severity
+# finding or a config error fails the job.
+#
+# CI/CD variables (masked; protected only if you accept that merge request
+# pipelines from unprotected branches will not receive them):
+#   STACKGEN_API_URL        used when an entry has no base-api
+#   STACKGEN_WORKSPACE_ID   used when an entry has no workspace-id
+#   token variable(s)       named by token-env in the config
+#                           (default STACKGEN_TOKEN)
+#
+# Runner requirement: Docker reachable from the job, and the project directory
+# must be the same path on the Docker host. See README.md.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  interruptible: true
+
+stages:
+  - governance
+
+governance:
+  stage: governance
+  image: ubuntu:24.04
+  tags:
+    - stackgen-docker # Replace with the tag of your Docker-capable runner.
+  timeout: 20 minutes
+  variables:
+    GIT_STRATEGY: fetch
+    GITHUB_WORKSPACE: $CI_PROJECT_DIR
+    # Temp files must sit under the project directory. The Docker daemon
+    # can only bind-mount paths it shares with the job container.
+    RUNNER_TEMP: $CI_PROJECT_DIR/.governance-tmp
+    DEBIAN_FRONTEND: noninteractive
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends ca-certificates curl jq python3 python3-yaml coreutils docker.io git
+    - mkdir -p "$RUNNER_TEMP"
+    # Helm 3.17.3 matches the version the GitHub action pins. The checksum
+    # comes from the same host as the tarball, so it checks the download, not the origin.
+    - |
+      curl -fsSLo /tmp/helm.tar.gz https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz
+      curl -fsSLo /tmp/helm.sha256sum https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz.sha256sum
+      echo "$(cut -d' ' -f1 /tmp/helm.sha256sum)  /tmp/helm.tar.gz" | sha256sum -c -
+      tar -xzf /tmp/helm.tar.gz -C /tmp
+      install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+  script:
+    - python3 -m unittest discover -s .github/actions/governance-common/tests -v
+    - python3 -m unittest discover -s .github/actions/helm-governance/tests -v
+    - python3 -m unittest discover -s ci/tests -v
+    - python3 ci/run_scans.py --check-only
+    - python3 ci/run_scans.py
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - reports/governance/
