@@ -127,19 +127,21 @@ The first output line, `Scanning <path> (<kind>) against <url> workspace <id>`, 
 
 ## GitLab CI
 
-`.gitlab-ci.yml` runs the same scans as the GitHub workflows. It uses the same `scan.sh` scripts, so the results match. The GitHub workflows are unchanged.
+`.gitlab-ci.yml` runs the same two scans as the GitHub workflows, using the same `scan.sh` scripts. It runs on merge request pipelines and on pushes to the default branch. The GitHub workflows are unchanged.
 
-### How the pipeline works
+This section is written so you can set the pipeline up in a new GitLab project, on any runner host that has Docker.
 
-1. GitLab starts the `governance` job on merge requests and on the default branch. A push to a branch without a merge request doesn't start it.
-2. The job runs on a runner tagged `stackgen-docker`, in an `ubuntu:24.04` container. It installs Python, `jq`, Docker, `coreutils`, and Helm 3.17.3. The Helm download is checked against its SHA-256 and matches the runner's CPU architecture.
-3. It runs the unit tests for `governance-common`, `helm-governance`, and `ci/tests`.
-4. `ci/run_scans.py --check-only` validates `.stackgen/governance-policy-scan.yaml` and the CI variables. A missing variable fails the job here and names the variable. Token values are never printed.
-5. `ci/run_scans.py` runs one scan per config entry. A `tf` entry runs the Terraform scan. A `k8s` entry runs the Helm scan.
-6. Each scan downloads the workspace bundle and runs the `stackgenhq/stackgen360guard` image. Output goes to `reports/governance/<id>/`.
-7. The job log shows each violation on one line, then a summary for each scan. The full scanner output stays in `scan.log`.
+### What the pipeline does
 
-Exit codes for the job: `0` means every scan passed. `1` means a scan found a high-severity violation. `3` means a config error or a scan did not run. Exit `1` and `3` both fail the job.
+1. Starts the `governance` job for merge request pipelines and for pushes to the default branch.
+2. Runs the job on a runner tagged `stackgen-docker`, in an `ubuntu:24.04` container. The job installs Python, `jq`, the Docker CLI, `coreutils`, and Helm 3.17.3. Helm is downloaded for the runner's CPU architecture (amd64 or arm64) and checked against its SHA-256.
+3. Runs the unit tests in `.github/actions/governance-common/tests`, `.github/actions/helm-governance/tests`, and `ci/tests`.
+4. Runs `ci/run_scans.py --check-only`. This validates `.stackgen/governance-policy-scan.yaml` and the CI variables. A missing variable fails here and the message names it. Token values are never printed.
+5. Runs `ci/run_scans.py`, which runs each entry in the config. A `tf` entry runs the Terraform scan. A `k8s` entry renders each Helm chart and scans the manifests.
+6. Each scan downloads the workspace OPA bundle and runs the `stackgenhq/stackgen360guard` image.
+7. Prints one line per violation and one summary line per scan. The full scanner output for each scan goes to `scan.log`.
+
+Job exit codes: `0` means every scan passed. `1` means a scan found a high-severity violation. `3` means a config error or a scan did not run. Exit codes `1` and `3` both fail the job. Exit `3` points to setup. Exit `1` points to the code or the policies.
 
 ### Files
 
@@ -149,6 +151,15 @@ Exit codes for the job: `0` means every scan passed. `1` means a scan found a hi
 | `.stackgen/governance-policy-scan.yaml` | Scan config: one entry per scan |
 | `ci/run_scans.py` | Validates the config and runs each scan |
 | `ci/tests/test_run_scans.py` | Unit tests for config validation, command building, and summaries |
+| `.github/actions/` | Scan scripts and their unit tests. The GitLab job uses them. Copy the whole folder. |
+
+### Set up in a new GitLab project
+
+1. Copy these into the repository root: `.gitlab-ci.yml`, `.stackgen/`, `ci/`, and `.github/actions/`. Also copy the Terraform and Helm folders you want to scan, or point the config at your own folders.
+2. Edit `.stackgen/governance-policy-scan.yaml`. Set `path` to your Terraform folder and your Helm chart folder. Set `base-api` and `workspace-id` or rely on the CI variables below. Never put a token in this file.
+3. Add the CI/CD variables in the next section.
+4. Set up a runner (see [Runner setup](#runner-setup)). Check that it shows as online.
+5. Open a merge request. The pipeline starts on the merge request. Check the results in the next section.
 
 ### Config file
 
@@ -171,12 +182,12 @@ Rules for the file:
 - Each `id` must be unique. It names the report folder.
 - `type` is `tf` or `k8s`.
 - `base-api` must start with `https://`.
-- Values with `<` or `>` are placeholders. The check rejects them.
+- A value with `<` or `>` is a placeholder. The check rejects it.
 - Tokens never go in this file. `token-env` names a CI variable. It does not hold a token.
 
 ### CI/CD variables
 
-Set these under **Settings > CI/CD > Variables**, and mask each one.
+Set these under **Settings > CI/CD > Variables**. Mask each one.
 
 | Variable | Used by | Notes |
 |---|---|---|
@@ -189,18 +200,17 @@ Protected variables don't reach merge request pipelines from unprotected branche
 
 ### Runner setup
 
-The job needs a runner that:
+The runner host needs:
 
-- Has a Docker daemon the job can reach. The job mounts `/var/run/docker.sock`.
-- Has the build folder at the same path on the host and inside the job. The scanner runs as a sibling container with bind mounts, so the host must resolve the same path.
-- Is tagged `stackgen-docker`. Change the tag in `.gitlab-ci.yml` if yours differs.
+- A Docker daemon that the runner can reach. The job mounts `/var/run/docker.sock`. If the socket is somewhere else on your host, set `host` in `[runners.docker]` to that socket.
+- A build directory at the same path on the host and inside the job. The scanner runs as a sibling container and bind-mounts files from the job, so the Docker daemon must see the same path. Use the same path for `builds_dir` and for the Docker volume.
+- The runner tag `stackgen-docker`. If your runner uses another tag, change `tags` in `.gitlab-ci.yml`.
 
-Tested on a Mac with Colima:
+Steps:
 
-1. Start Colima, then find the socket path: `docker context inspect colima --format '{{.Endpoints.docker.Host}}'`.
-2. Install the runner and create a build folder: `brew install gitlab-runner` and `mkdir -p "$HOME/gitlab-builds"`.
-3. In GitLab, open **Settings > CI/CD > Runners > New project runner**. Add the tag `stackgen-docker`, leave **Run untagged jobs** off, and create the runner. Copy the `glrt-` token from the page.
-4. Register the runner:
+1. In GitLab, open **Settings > CI/CD > Runners > New project runner**. Add the tag `stackgen-docker`, leave **Run untagged jobs** off, and create the runner. Copy the `glrt-` token from the page.
+2. Install GitLab Runner on the host. Follow the GitLab install guide for your operating system.
+3. Register the runner. Use your GitLab URL if you're on a self-managed instance. Replace `<BUILDS_DIR>` with an absolute path on the host, such as `/home/<user>/gitlab-builds`.
 
    ```bash
    gitlab-runner register \
@@ -209,37 +219,47 @@ Tested on a Mac with Colima:
      --token "<glrt-token>" \
      --executor docker \
      --docker-image ubuntu:24.04 \
-     --description "mac-colima-stackgen-docker" \
+     --description "<runner-name>" \
      --docker-volumes "/var/run/docker.sock:/var/run/docker.sock" \
-     --docker-volumes "$HOME/gitlab-builds:$HOME/gitlab-builds"
+     --docker-volumes "<BUILDS_DIR>:<BUILDS_DIR>"
    ```
 
-5. Edit `~/.gitlab-runner/config.toml`:
-   - In the `[[runners]]` section, add `builds_dir = "/Users/<you>/gitlab-builds"`.
-   - In the `[runners.docker]` section, add `host = "unix:///Users/<you>/.colima/default/docker.sock"`. Use the path from step 1.
-6. Run `gitlab-runner run` and leave it open. Colima must stay running too. The runner should show as online in **Settings > CI/CD > Runners**.
+4. Open the runner's `config.toml`. As a root service it is usually `/etc/gitlab-runner/config.toml`. For a user-mode runner it is `~/.gitlab-runner/config.toml`. Then:
+   - In the `[[runners]]` section, set `builds_dir = "<BUILDS_DIR>"`.
+   - In the `[runners.docker]` section, set `host` only if the Docker socket is not at the default path.
+5. Start the runner. Run `gitlab-runner run` in a terminal, or install it as a service with `gitlab-runner install` and `gitlab-runner start`. Keep the Docker daemon running too.
+6. Check that the runner shows as online under **Settings > CI/CD > Runners**.
 
-Keep the `glrt-` token out of chat and out of git. The runner config file holds it.
+The `glrt-` token and `config.toml` are secrets. Don't paste them into chat, and don't commit them.
 
-### Before a merge request can run the pipeline
+### What a first run should show
 
-- GitLab.com requires a verified account before pipelines run, even with your own runner. Verify it under **Pipelines**.
-- A branch that shares no history with `main` can't merge. GitLab then reports `yaml invalid` on the merge request pipeline. Merge `main` into the branch and resolve conflicts first.
+Expected results with the sample code in this repository and the workspace governance used when this README was written:
+
+| Scan | Expected result | Job effect |
+|---|---|---|
+| `terraform` | Two findings in `terraform/main.tf`: `STACKGEN_AWS_SECURITY_GROUP_046` (high) and `STACKGEN_AWS_SECURITY_GROUP_047` (low) | Exit `1`. The job fails. |
+| `helm` | No violations | Exit `0`. |
+
+A red Terraform scan on this sample is the expected result, not a setup problem. A setup problem shows as exit `3` with a message such as `needs the CI variable`, `is still a placeholder`, `HTTP 403`, or `HTTP 503`. See Troubleshooting below.
+
+Where to look:
+
+- The job log prints one line per violation and a summary for each scan.
+- The job artifacts contain `reports/governance/<id>/scan.log` for the full scanner output, plus the JSON and SARIF reports.
+
+### Merge request requirements
+
+- GitLab.com requires a verified account before pipelines run, even with your own runner. Verify the account under **Pipelines**.
+- A branch that shares no history with the default branch can't merge. GitLab then reports `yaml invalid` on the merge request pipeline. Merge the default branch into the branch and resolve conflicts first.
 - **Delete source branch** removes the branch after the merge. Turn it off if you want to keep the branch.
 
-### Run the checks locally
+### Adapting it to another project
 
-Set `STACKGEN_API_URL`, `STACKGEN_WORKSPACE_ID`, and `STACKGEN_TOKEN` in your shell first. Then:
-
-```bash
-python3 -m unittest discover -s .github/actions/governance-common/tests
-python3 -m unittest discover -s .github/actions/helm-governance/tests
-python3 -m unittest discover -s ci/tests
-python3 ci/run_scans.py --check-only
-python3 ci/run_scans.py
-```
-
-The last command runs every scan. It needs Docker running, plus `helm` and `jq` installed.
+- Change the runner tag in `.gitlab-ci.yml` if your runner uses a different tag.
+- Change the `path` entries in `.stackgen/governance-policy-scan.yaml` to your folders. Add an entry for each folder you want scanned.
+- The Helm version (3.17.3) is set in the `before_script` of `.gitlab-ci.yml`. Change it there.
+- The scanner image tag is `latest`, so a new image can change results. Pin the image if you need repeatable results.
 
 ### Reports and artifacts
 
@@ -257,8 +277,6 @@ The job keeps these as artifacts for 7 days.
 - PR and MR comments, and inline review comments. The GitHub workflows still post these.
 - Code Quality and SARIF views in GitLab. The SARIF files are artifacts only.
 - Path filtering. Every merge request runs both scans.
-
-The scanner image uses the `latest` tag, so a new image can change results.
 
 ## Troubleshooting
 
