@@ -2,6 +2,7 @@
 version: 1
 
 # One entry per scan. Types and paths may repeat; IDs must be unique.
+# Tokens never go in this file. Set them as masked GitLab CI/CD variables.
 scans:
   # Unique name used to select this scan and label its reports.
   - id: terraform
@@ -11,16 +12,14 @@ scans:
     # Directory to scan, relative to the repository root
     path: ./terraform
     # Trusted StackGen HTTPS base URL. If omitted, use STACKGEN_API_URL.
-    # The resolved URL must not be empty.
-    base-api: https://stackgen.example.com
+    base-api: https://ae.dev.stackgen.com
     # StackGen workspace ID. If omitted, use STACKGEN_WORKSPACE_ID.
-    # The resolved ID must not be empty.
-    workspace-id: "<terraform-workspace-id>"
+    workspace-id: "8ce293d1-fb71-4870-9a06-1297c5ba6b31"
+    # Name of the CI/CD variable that holds this scan's token. Defaults to STACKGEN_TOKEN.
+    token-env: STACKGEN_TOKEN
   - id: helm
     type: k8s
     path: ./helm
-    base-api: https://stackgen.example.com
-    workspace-id: "<kubernetes-workspace-id>"
-    # Name of the environment variable holding the required token. Defaults to
-    # STACKGEN_TOKEN if omitted. Inject it via CI secrets; never put the token here.
-    token-env: STACKGEN_KUBERNETES_TOKEN
+    base-api: https://ae.dev.stackgen.com
+    workspace-id: "8ce293d1-fb71-4870-9a06-1297c5ba6b31"
+    # No token-env: reads STACKGEN_TOKEN, the same token as the Terraform scan.

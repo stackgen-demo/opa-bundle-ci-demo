@@ -9,3 +9,6 @@ __pycache__/
 .env.*
 *.pem
 *.key
+
+# Local temp files for governance scans (GitLab and Kiro)
+.governance-tmp/
