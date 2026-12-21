@@ -10,11 +10,12 @@ scans:
     type: tf
     # Directory to scan, relative to the repository root
     path: ./terraform
+    workspace-id: "83ba3719-d20a-4f03-8c95-efadc0fa529c"
   - id: helm
     type: k8s
     path: ./helm
     # base-api: https://stackgen.example.com
-    # workspace-id: "<kubernetes-workspace-id>"
+    workspace-id: "83ba3719-d20a-4f03-8c95-efadc0fa529c"
     # # Name of the environment variable holding the required token. Defaults to
     # # STACKGEN_TOKEN if omitted. Inject it via CI secrets; never put the token here.
     # token-env: STACKGEN_KUBERNETES_TOKEN
